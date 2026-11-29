@@ -30,8 +30,8 @@
   function callsForYou(s) {
     if (s.phase === 'dough_in') return { title: 'Strike water is ready', lines: [], button: 'Grain is in', later: 'Not yet', done: function () { send({ type: 'dough_in' }); } };
     if (s.phase === 'mashed') return { title: 'Mash done', lines: [], button: 'Start boil', later: 'Not yet', done: function () { send({ type: 'start_boil' }); } };
-    // A flame-out addition's alert already says to chill.
-    if (s.phase === 'cooling' && document.querySelector('#boil-adds li[data-flame-out]')) return null;
+    // A flame-out alert that went off already says to chill.
+    if (s.phase === 'cooling' && window.boilClock && window.boilClock.calledFlameOut()) return null;
     if (s.phase === 'cooling') return { title: 'Boil done: start chilling', lines: ['The whirlpool additions go in at ' + num(s.targetC, 0) + ' °C.'] };
     if (s.phase === 'whirlpool') {
       var adds = [].map.call(document.querySelectorAll('#whirlpool-adds .what'), function (e) { return e.textContent; });
@@ -168,11 +168,17 @@
     }
   }
 
+  function phaseAlertId(phase) { return 'bh-' + phase; }
+  // A flame-out that went off after the brewhouse moved on to cooling takes over its alert, as it says to chill too.
+  document.addEventListener('flame-out', function () { alerts.dismiss(phaseAlertId('cooling')); });
+
   // A brewhouse that drops out mid-brew may still be heating, so losing it rings rather than only greying the panel.
-  var offline = false;
+  // A phone on a patchy signal misses the odd poll, so only a run of misses counts as losing sight of the brewhouse.
+  var offline = false, missedPolls = 0, MISSED_POLLS_OFFLINE = 8;
   function watchOnline() {
+    missedPolls = unreachable ? missedPolls + 1 : 0;
     var s = mySession(), running = !!s && s.phase !== 'idle' && s.phase !== 'done';
-    var now = running && (unreachable || !status.online);
+    var now = running && (missedPolls >= MISSED_POLLS_OFFLINE || (!unreachable && !status.online));
     if (now && !offline) alerts.show({ id: 'bh-offline', title: 'Brewhouse not reporting', lines: ['The figures on screen are from its last report.'] });
     if (!now && offline) alerts.dismiss('bh-offline');
     offline = now;
@@ -182,11 +188,11 @@
   function notice() {
     var s = mySession(), phase = s ? s.phase : null;
     if (phase !== lastPhase || firstNotice) {
-      if (lastPhase) alerts.dismiss('bh-' + lastPhase);
+      if (lastPhase) alerts.dismiss(phaseAlertId(lastPhase));
       // Back from a pause or fault into the stage it interrupted, the brewer was already told what to do there.
       var resumed = INTERRUPTS[lastPhase] && phase === lastActive;
       var call = s && !resumed && callsForYou(s);
-      if (call) { call.id = 'bh-' + phase; alerts.show(call); }
+      if (call) { call.id = phaseAlertId(phase); alerts.show(call); }
       if (lastPhase && STAGE_TAB[phase] && STAGE_TAB[phase] !== STAGE_TAB[lastActive] && window.brewStage) window.brewStage(STAGE_TAB[phase]);
       if (phase === 'strike') {
         try { localStorage.removeItem(boiledKey); localStorage.removeItem(whirledKey); } catch (e) {}

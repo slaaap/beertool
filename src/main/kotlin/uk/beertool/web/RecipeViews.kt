@@ -229,7 +229,7 @@ fun HTML.recipeViewPage(user: User, recipe: Recipe, stats: RecipeStats, brews: L
             if (user.canWrite) btnLink("/recipes/${recipe.no}/batches/new", "Log a brew", Icon.BREW)
         }
         if (brews.isEmpty()) div("empty") { +"Not brewed yet." }
-        else batchTable(brews, showRecipe = false)
+        else batchTable(brews, showRecipe = false, canWrite = user.canWrite)
     }
 }
 

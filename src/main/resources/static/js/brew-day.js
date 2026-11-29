@@ -115,7 +115,7 @@ var alerts = (function () {
       box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true');
       box.setAttribute('aria-labelledby', 'bd-alert-title'); box.setAttribute('aria-describedby', 'bd-alert-text');
       // Escape only puts an alert aside, so it never sends a command the brewer didn't tap.
-      box.addEventListener('keydown', function (e) { if (e.key === 'Escape') box.querySelector('.bd-alert-later, .bd-alert-ok').click(); });
+      box.addEventListener('keydown', function (e) { if (e.key === 'Escape') (box.querySelector('.bd-alert-later') || box.querySelector('.bd-alert-ok')).click(); });
       document.body.appendChild(box);
     }
     if (!open) returnTo = document.activeElement;
@@ -221,7 +221,7 @@ function tabClock(stage, text) {
   var rows = [].slice.call(document.querySelectorAll('#boil-adds [data-remaining]'));
   var reset = document.getElementById('boil-reset');
   var left = total, running = false, endAt = 0, timer = null, fired = {}, late = {}, added = {}, pending = {};
-  var external = false, following = false, waiting = false, boiled = false, lastSeconds = null, stopped = false;
+  var external = false, following = false, waiting = false, boiled = false, lastSeconds = null, stopped = false, calledFlameOut = false;
   var prompt = soundPrompt(btn.parentNode);
   silentToggle(btn.parentNode);
 
@@ -272,6 +272,7 @@ function tabClock(stage, text) {
   function announce(at) {
     at = Number(at);
     pending[at] = true;
+    if (at === 0) { calledFlameOut = true; document.dispatchEvent(new Event('flame-out')); }
     var what = rows.filter(function (x) { return minuteOf(x) === at; }).map(function (x) { return x.querySelector('.what').textContent; });
     var whirlpool = document.getElementById('whirlpool-clock');
     // Flame-out is also when chilling starts, so one alert says both rather than two in a row.
@@ -373,8 +374,9 @@ function tabClock(stage, text) {
       fireDue(); save(); render();
     },
     // A new run on the brewhouse starts with no addition ticked, as the hidden Reset can't clear them.
+    calledFlameOut: function () { return calledFlameOut; },
     newRun: function () {
-      fired = {}; late = {}; added = {}; pending = {}; boiled = stopped = false; lastSeconds = null;
+      fired = {}; late = {}; added = {}; pending = {}; boiled = stopped = calledFlameOut = false; lastSeconds = null;
       rows.forEach(function (r) { alerts.dismiss(boilAlertId(minuteOf(r))); });
       save(); render();
     },
@@ -753,17 +755,20 @@ function tabClock(stage, text) {
   var form = document.getElementById('readings');
   if (!form) return;
 
-  function fill(scope) {
-    [].forEach.call(scope.querySelectorAll('input[data-plan][form="' + form.id + '"]'), function (i) { if (i.value === '') i.value = i.getAttribute('data-plan'); });
+  // A saved OG ends brew day, so only Finish fills in the planned one.
+  function fill(scope, finishing) {
+    [].forEach.call(scope.querySelectorAll('input[data-plan][form="' + form.id + '"]'), function (i) {
+      if (i.value === '' && (finishing || i.name !== 'measuredOg')) i.value = i.getAttribute('data-plan');
+    });
   }
 
-  // Finish closes brew day, so every stage's blanks are filled. Enter in a field submits through the form's first Save,
-  // so a plain save takes its stage from the field the brewer was in.
+  // Finish fills every stage; a save fills the shown stage, as Enter goes through the first Save and iOS keeps focus on a hidden field.
   form.addEventListener('submit', function (e) {
-    if (e.submitter && e.submitter.id === 'finish') { fill(document); return; }
-    var focused = document.activeElement, from = focused && focused.closest && focused.closest('.stage-readings');
-    var row = from || (e.submitter && e.submitter.closest('.stage-readings'));
-    if (row) fill(row);
+    if (e.submitter && e.submitter.id === 'finish') { fill(document, true); return; }
+    var focused = document.activeElement;
+    var rows = [focused && focused.closest && focused.closest('.stage-readings'), e.submitter && e.submitter.closest('.stage-readings')];
+    var row = rows.filter(function (r) { return r && r.offsetParent !== null; })[0];
+    if (row) fill(row, false);
   });
 
   // A saved OG ends brew day, so Enter on the last stage only closes the keyboard; finishing takes the Finish button.

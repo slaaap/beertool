@@ -136,10 +136,9 @@ fun RecipeForm.toNewRecipe(prefs: BrewerPreferences = BrewerPreferences(), compl
     return newRecipe(prefs).also { if (complete) it.checkVolumesChain() }
 }
 
-// Wort only shrinks from kettle to fermenter, so a later volume above an earlier one is a typo.
+// A boil only loses water, so more after it than before is a typo; the fermenter may hold more, topped up with water.
 private fun NewRecipe.checkVolumesChain() {
     preBoilVolumeL?.let { if (postBoilVolumeL > it) throw InvalidInput("The post-boil volume is more than the pre-boil volume.") }
-    if (fermenterVolumeL > postBoilVolumeL) throw InvalidInput("The fermenter volume is more than the post-boil volume.")
 }
 
 private fun RecipeForm.newRecipe(prefs: BrewerPreferences): NewRecipe {
@@ -208,7 +207,6 @@ private fun RecipeForm.checkComplete() {
     fun List<FormRow>.named(kind: String) =
         firstOrNull { it.name.isBlank() && it.amounts.any { a -> a != null } }?.let { throw InvalidInput("Every $kind needs a name.") }
     fermentables.named("fermentable"); hops.named("hop"); yeasts.named("yeast"); extras.named("extra")
-    fermentables.filled().firstOrNull { it.colourEbc == null }?.let { throw InvalidInput("${it.name.trim()} needs a colour (EBC).") }
     hops.filled().firstOrNull { it.alphaAcid == null }?.let { throw InvalidInput("${it.name.trim()} needs an alpha acid.") }
 }
 

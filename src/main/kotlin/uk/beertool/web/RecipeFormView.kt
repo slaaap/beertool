@@ -213,7 +213,7 @@ private fun TBODY.fermentableRow(i: Int, f: RecipeFermentable?, section: Ferment
         }
         emptyCell()
         if (section.usage.takesTime) numInput(field("boilTimeMin"), f?.boilTimeMin?.toString(), "1") else emptyCell()
-        numInput(field("colourEbc"), f?.colourEbc?.toString(), "1")
+        numInput(field("colourEbc"), f?.colourEbc?.toString(), "1", placeholder = "auto")
         numInput(field("extractPercent"), f?.extractPercent?.toString(), "0.1", placeholder = "auto")
         td("right") { removeButton() }
     }

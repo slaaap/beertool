@@ -182,7 +182,6 @@ private fun FlowContent.boilTimer(recipe: Recipe, batch: Batch) {
                 additions.forEach { a ->
                     li {
                         attributes["data-remaining"] = a.minutesBeforeEnd.toString()
-                        if (a.minutesBeforeEnd == 0) attributes["data-flame-out"] = ""
                         span("at") { +(if (a.minutesBeforeEnd == 0) "flame-out" else "${a.minutesBeforeEnd} min") }
                         span("what") { +a.what }
                     }

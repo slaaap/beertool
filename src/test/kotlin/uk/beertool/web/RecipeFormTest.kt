@@ -307,12 +307,12 @@ class RecipeFormTest {
     }
 
     @Test
-    fun `should refuse to save a fermentable without a colour`() {
+    fun `should save a fermentable without a colour, leaving the estimate to a typical one for its type`() {
         val form = form("fermentables.0.name" to "Crystal 60", "fermentables.0.amountKg" to "0.3", "fermentables.0.colourEbc" to "")
 
-        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+        val recipe = form.toNewRecipe(complete = true)
 
-        error.message shouldBe "Crystal 60 needs a colour (EBC)."
+        recipe.fermentables.single().colourEbc shouldBe null
     }
 
     @Test
@@ -334,12 +334,12 @@ class RecipeFormTest {
     }
 
     @Test
-    fun `should refuse a fermenter volume above the post-boil volume`() {
-        val form = form("postBoilVolumeL" to "20", "fermenterVolumeL" to "30")
+    fun `should save a fermenter volume above the post-boil volume, as a partial boil is topped up with water`() {
+        val form = form("preBoilVolumeL" to "14", "postBoilVolumeL" to "12", "fermenterVolumeL" to "20")
 
-        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+        val recipe = form.toNewRecipe(complete = true)
 
-        error.message shouldBe "The fermenter volume is more than the post-boil volume."
+        recipe.fermenterVolumeL shouldBe 20.0
     }
 
     @Test

@@ -18,7 +18,7 @@ import uk.beertool.recipe.waterReport
 import uk.beertool.user.User
 import java.time.LocalDate
 
-internal fun FlowContent.batchTable(brews: List<BatchSummary>, showRecipe: Boolean) {
+internal fun FlowContent.batchTable(brews: List<BatchSummary>, showRecipe: Boolean, canWrite: Boolean) {
     scrollTable("fit") {
         thead {
             tr {
@@ -44,7 +44,8 @@ internal fun FlowContent.batchTable(brews: List<BatchSummary>, showRecipe: Boole
                     }
                     td {
                         when {
-                            b.isOnBrewDay -> a(href = "/recipes/${brew.recipeNo}/batches/${b.no}/brew") { +"Brew day" }
+                            b.isOnBrewDay && canWrite -> a(href = "/recipes/${brew.recipeNo}/batches/${b.no}/brew") { +"Brew day" }
+                            b.isOnBrewDay -> +"Brew day"
                             b.isFermenting -> +"Fermenting"
                             else -> +"Packaged ${fmt(b.packagedDate)}"
                         }
@@ -65,7 +66,7 @@ fun HTML.batchLogPage(user: User, brews: Page<BatchSummary>) {
             div("empty") { +"Nothing brewed yet. Open a recipe and log a brew." }
             actionBar { btnLink("/recipes", "Go to recipes", Icon.BACK) }
         } else {
-            batchTable(brews.items, showRecipe = true)
+            batchTable(brews.items, showRecipe = true, canWrite = user.canWrite)
             pager(brews) { p -> "/batches?page=$p" }
         }
     }

@@ -150,13 +150,13 @@ class RecipeTools(private val user: User, private val publicUrl: String?) {
     }
 
     fun createRecipe(args: JsonObject): JsonElement {
-        val created = RecipeRepository.create(user.id, draftArg(args))
+        val created = RecipeRepository.create(user.id, draftArg(args, complete = true))
         return saved(created)
     }
 
     fun updateRecipe(args: JsonObject): JsonElement {
         val existing = recipeArg(args)
-        val updated = RecipeRepository.update(existing.id, user.id, draftArg(args)) ?: throw ToolError("Recipe #${existing.no} could not be updated.")
+        val updated = RecipeRepository.update(existing.id, user.id, draftArg(args, complete = true)) ?: throw ToolError("Recipe #${existing.no} could not be updated.")
         return saved(updated)
     }
 
@@ -181,13 +181,14 @@ class RecipeTools(private val user: User, private val publicUrl: String?) {
         return RecipeRepository.findByNo(no, user.id) ?: throw ToolError("There is no recipe #$no.")
     }
 
-    internal fun draftArg(args: JsonObject): NewRecipe {
+    // A save holds the assistant to what the web editor demands; an estimate takes a draft as it stands.
+    internal fun draftArg(args: JsonObject, complete: Boolean = false): NewRecipe {
         val json = args["recipe"] as? JsonObject ?: throw ToolError("Give the recipe as a \"recipe\" object.")
         validate(json)
         validateWater(json["water"] as? JsonObject)
         val form = ToolJson.decodeFromJsonElement(RecipeForm.serializer(), json)
         val draft = try {
-            form.toNewRecipe(prefs)
+            form.toNewRecipe(prefs, complete)
         } catch (e: InvalidInput) {
             throw ToolError(e.message.orEmpty())
         }

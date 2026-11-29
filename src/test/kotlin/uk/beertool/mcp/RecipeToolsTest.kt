@@ -5,6 +5,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.serialization.json.Json
@@ -235,6 +236,19 @@ class RecipeToolsTest {
         val error = shouldThrow<ToolError> { RecipeTools(user, null).estimateRecipe(args("recipe" to draft)) }
 
         error.message shouldContain "water.source is required; known sources: Tap"
+    }
+
+    @Test
+    fun `should hold a saved recipe to what the web editor demands, while still estimating a rough draft`() {
+        val user = newUser()
+        val draft = """{"name": "Pale", "preBoilVolumeL": 20, "postBoilVolumeL": 24}"""
+        val tools = RecipeTools(user, null)
+
+        val estimate = tools.estimateRecipe(args("recipe" to draft))
+        val error = shouldThrow<ToolError> { tools.createRecipe(args("recipe" to draft)) }
+
+        estimate.shouldNotBeNull()
+        error.message shouldBe "The post-boil volume is more than the pre-boil volume."
     }
 
     private fun RecipeTools.draftFor(json: String) = draftArg(args("recipe" to json))
