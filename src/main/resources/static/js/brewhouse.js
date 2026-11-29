@@ -3,11 +3,13 @@
   if (!root) return;
 
   var base = root.getAttribute('data-base');
+  // Waits a little past the server's expiry, so the page reports what the server decided rather than guessing first.
+  var commandTtlMs = parseInt(root.getAttribute('data-command-ttl-ms'), 10), COMMAND_GRACE_MS = 10000;
   var batchId = parseInt(root.getAttribute('data-batch'), 10);
   var PHASES = {
-    idle: 'Idle', strike: 'Heating strike water', dough_in: 'Strike water ready: add the grain',
-    mash: 'Mashing', mashed: 'Mash done: lauter or lift the bag', boil_heat: 'Heating to the boil',
-    boil: 'Boiling', cooling: 'Boil done: chill to the whirlpool temperature', whirlpool: 'Whirlpool stand', paused: 'Paused', manual: 'Under manual control', done: 'Done', fault: 'Stopped by a fault'
+    idle: 'Idle', strike: 'Heating strike water', dough_in: 'Strike water ready',
+    mash: 'Mashing', mashed: 'Mash done', boil_heat: 'Heating to the boil',
+    boil: 'Boiling', cooling: 'Boil done', whirlpool: 'Whirlpool stand', paused: 'Paused', manual: 'Under manual control', done: 'Done', fault: 'Stopped by a fault'
   };
 
   function $(id) { return document.getElementById(id); }
@@ -26,14 +28,16 @@
 
   // The alert carries the command the brewer is asked for, so confirming it is one tap rather than a second hunt for the button.
   function callsForYou(s) {
-    if (s.phase === 'dough_in') return { title: 'Strike water is ready', lines: ['Add the grain, then press Grain is in.'], button: 'Grain is in', later: 'Not yet', done: function () { send({ type: 'dough_in' }); } };
-    if (s.phase === 'mashed') return { title: 'Mash done', lines: ['Lauter or lift the bag, then press Start boil.'], button: 'Start boil', later: 'Not yet', done: function () { send({ type: 'start_boil' }); } };
+    if (s.phase === 'dough_in') return { title: 'Strike water is ready', lines: [], button: 'Grain is in', later: 'Not yet', done: function () { send({ type: 'dough_in' }); } };
+    if (s.phase === 'mashed') return { title: 'Mash done', lines: [], button: 'Start boil', later: 'Not yet', done: function () { send({ type: 'start_boil' }); } };
+    // A flame-out addition's alert already says to chill.
+    if (s.phase === 'cooling' && document.querySelector('#boil-adds li[data-flame-out]')) return null;
     if (s.phase === 'cooling') return { title: 'Boil done: start chilling', lines: ['The whirlpool additions go in at ' + num(s.targetC, 0) + ' °C.'] };
     if (s.phase === 'whirlpool') {
       var adds = [].map.call(document.querySelectorAll('#whirlpool-adds .what'), function (e) { return e.textContent; });
       return { title: 'Whirlpool: chiller off, add now', lines: adds.length ? adds : ['Add the whirlpool additions.'], button: 'Added' };
     }
-    if (s.phase === 'fault') return { title: 'Heating stopped', lines: [(s.fault || 'The brewhouse reported a fault') + '.', 'Fix it, then press Resume or Stop.'] };
+    if (s.phase === 'fault') return { title: 'Heating stopped', lines: [(s.fault || 'The brewhouse reported a fault') + '.'] };
     return null;
   }
 
@@ -86,14 +90,18 @@
     var s = mySession(), live = !!s && s.phase !== 'idle';
     show($('bh-live'), live);
     if (!live) return;
-    $('bh-phase').textContent = (PHASES[s.phase] || s.phase) + (s.stage ? ' · ' + s.stage : '');
+    var stage = stageOf(s), interrupted = s.phase === 'fault' || s.phase === 'manual';
+    // The fault and manual banners already say what happened; a mash step is the one place the controller's own label adds to the phase.
+    $('bh-phase').hidden = interrupted;
+    $('bh-phase').textContent = (PHASES[s.phase] || s.phase) + (stage === 'mash' && s.stage ? ' · ' + s.stage : '');
+    $('bh-live').classList.toggle('stale', unreachable || !status.online);
     $('bh-temp').textContent = num(s.tempC, 1);
     $('bh-target').textContent = s.targetC == null ? '' : '→ ' + num(s.targetC, 1) + ' °C';
     tile('bh-heat', s.heatPct == null ? null : String(s.heatPct));
-    tile('bh-step-left', s.stepLeftMin == null ? null : num(s.stepLeftMin, 0));
+    tile('bh-step-left', s.stepLeftMin == null || stage !== 'mash' ? null : num(s.stepLeftMin, 0));
     tile('bh-eta', s.etaMin == null ? null : clockTime(Date.now() + s.etaMin * 60000));
-    tile('bh-boil-left', s.boilLeftMin == null ? null : num(s.boilLeftMin, 0));
-    tile('bh-stand-left', s.whirlpoolLeftMin == null ? null : num(s.whirlpoolLeftMin, 0));
+    tile('bh-boil-left', s.boilLeftMin == null || stage !== 'boil' ? null : num(s.boilLeftMin, 0));
+    tile('bh-stand-left', s.whirlpoolLeftMin == null || stage !== 'whirlpool' ? null : num(s.whirlpoolLeftMin, 0));
     [].forEach.call(root.querySelectorAll('[data-command]'), function (b) {
       b.hidden = b.getAttribute('data-phases').split(' ').indexOf(s.phase) < 0;
       b.disabled = busy || unreachable || !status.online;
@@ -111,10 +119,10 @@
     var s = mySession();
     var fault = s && s.phase === 'fault';
     show($('bh-fault'), fault);
-    if (fault) $('bh-fault').textContent = 'Heating stopped: ' + (s.fault || 'the brewhouse reported a fault') + '. Fix it, then press Resume to carry on or Stop to end the brew.';
+    if (fault) $('bh-fault').textContent = 'Heating stopped: ' + (s.fault || 'the brewhouse reported a fault') + '.';
     var manual = s && s.phase === 'manual';
     show($('bh-manual'), manual);
-    if (manual) $('bh-note').textContent = (s.note || 'Someone took over the heat by hand') + '. Timers keep running; press Resume to hand the heat back.';
+    if (manual) $('bh-note').textContent = (s.note || 'Someone took over the heat by hand') + '. Timers keep running.';
   }
 
   // Both clocks are on beertool's time, so neither the phone's clock nor the controller's skews the age.
@@ -158,6 +166,16 @@
       else if (AFTER_MASH[stage]) window.mashClock.follow(Infinity, 0, false);
       else window.mashClock.release();
     }
+  }
+
+  // A brewhouse that drops out mid-brew may still be heating, so losing it rings rather than only greying the panel.
+  var offline = false;
+  function watchOnline() {
+    var s = mySession(), running = !!s && s.phase !== 'idle' && s.phase !== 'done';
+    var now = running && (unreachable || !status.online);
+    if (now && !offline) alerts.show({ id: 'bh-offline', title: 'Brewhouse not reporting', lines: ['The figures on screen are from its last report.'] });
+    if (!now && offline) alerts.dismiss('bh-offline');
+    offline = now;
   }
 
   // A page opened while the brewhouse waits on the brewer asks too; only a real move to another stage changes the tab, not a pause and resume.
@@ -246,7 +264,7 @@
   function send(command) {
     busy = true; error(null); render();
     request('POST', '/commands', command).then(function (c) {
-      var deadline = Date.now() + 70000;
+      var deadline = Date.now() + commandTtlMs + COMMAND_GRACE_MS;
       (function check() {
         request('GET', '/commands/' + encodeURIComponent(c.id)).then(function (now) {
           if (now.status === 'pending' && Date.now() < deadline) { setTimeout(check, 1000); return; }
@@ -288,32 +306,7 @@
     return isFinite(v) ? v : null;
   }
 
-  function drawChart() {
-    var box = $('bh-chart');
-    if (readings.length < 2) { show(box, false); return; }
-    var t0 = Date.parse(readings[0].at), t1 = Date.parse(readings[readings.length - 1].at);
-    var temps = [];
-    readings.forEach(function (r) { if (r.tempC != null) temps.push(r.tempC); if (r.targetC != null) temps.push(r.targetC); });
-    if (!temps.length) { show(box, false); return; }
-    var lo = Math.floor(Math.min.apply(null, temps) - 1), hi = Math.ceil(Math.max.apply(null, temps) + 1);
-    var W = 300, H = 120;
-    function x(r) { return ((Date.parse(r.at) - t0) / Math.max(1, t1 - t0) * W).toFixed(1); }
-    function y(v) { return (H - (v - lo) / (hi - lo) * H).toFixed(1); }
-    function line(field) {
-      var d = '', pen = 'M';
-      readings.forEach(function (r) {
-        if (r[field] == null) { pen = 'M'; return; }
-        d += pen + x(r) + ' ' + y(r[field]) + ' '; pen = 'L';
-      });
-      return d;
-    }
-    box.innerHTML =
-      '<div class="bh-chart-head"><span class="bh-key temp">Temperature</span><span class="bh-key target">Target</span></div>' +
-      '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Temperature against target over the session">' +
-      '<path class="target" d="' + line('targetC') + '"/><path class="temp" d="' + line('tempC') + '"/></svg>' +
-      '<div class="bh-chart-axis"><span>' + clockTime(t0) + '</span><span>' + lo + '-' + hi + ' °C</span><span>' + clockTime(t1) + '</span></div>';
-    show(box, true);
-  }
+  function drawChart() { window.drawTempChart($('bh-chart'), readings); }
 
   // One fetch at a time, so two overlapping requests never append the same readings twice.
   function fetchReadings() {
@@ -332,6 +325,7 @@
   // A failed poll keeps the last report, so the clocks run on by themselves instead of being handed back over a network blip.
   function poll() {
     return request('GET', '/status').then(function (s) { status = s; unreachable = false; }).catch(function () { unreachable = true; }).then(function () {
+      watchOnline();
       if (unreachable && status) { renderConnection(); renderLive(); return; }
       notice();
       render();

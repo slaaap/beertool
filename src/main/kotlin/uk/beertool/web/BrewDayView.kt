@@ -4,6 +4,7 @@ import kotlinx.html.*
 import uk.beertool.batch.Batch
 import uk.beertool.batch.BrewDayStage
 import uk.beertool.brewhouse.Brewhouse
+import uk.beertool.brewhouse.BrewhouseKeyRepository
 import uk.beertool.brewing.Calculators
 import uk.beertool.common.fmt
 import uk.beertool.push.Push
@@ -20,6 +21,8 @@ import java.time.LocalDate
 private const val READINGS_FORM = "readings"
 
 fun HTML.brewDayPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeStats, saved: Boolean) {
+    // Only a brewer who has connected a brewhouse gets its panel; for everyone else it is a card that never does anything.
+    val onBrewhouse = Brewhouse.enabled && user.canWrite && batch.isOnBrewDay && BrewhouseKeyRepository.find(user.id) != null
     page("Brew day · ${recipe.name} #${batch.no}", user) {
         div("brewday") {
             id = "brewday"
@@ -35,7 +38,7 @@ fun HTML.brewDayPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeS
                         +recipe.name
                         span("title-num") { +" #${batch.no}" }
                     }
-                    button(type = ButtonType.button, classes = "wake") { id = "wake"; hidden = true; +"Screen on" }
+                    button(type = ButtonType.button, classes = "wake") { id = "wake"; hidden = true; +"Keep screen on" }
                 }
                 nav("stage-bar") {
                     BrewDayStage.entries.forEach { stage ->
@@ -48,7 +51,7 @@ fun HTML.brewDayPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeS
                 }
                 if (saved) span("saved-note") { id = "saved-note"; +"Saved ✓" }
             }
-            if (Brewhouse.enabled && user.canWrite && batch.isOnBrewDay) brewhousePanel(recipe, batch, user)
+            if (onBrewhouse) brewhousePanel(recipe, batch, user)
 
             val readings = ReadingInputs(recipe, batch, estimate)
             stage(BrewDayStage.WATER) {
@@ -66,11 +69,10 @@ fun HTML.brewDayPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeS
             }
             stage(BrewDayStage.CHILL) {
                 whirlpoolTimer(recipe, batch, user)
-                p {
-                    +"Chill to pitching temperature and transfer to the fermenter."
-                    if (recipe.yeasts.isNotEmpty()) +" Pitch:"
+                if (recipe.yeasts.isNotEmpty()) {
+                    p { +"Pitch:" }
+                    ul("pitch") { recipe.yeasts.forEach { li { +it.name } } }
                 }
-                if (recipe.yeasts.isNotEmpty()) ul("pitch") { recipe.yeasts.forEach { li { +it.name } } }
                 readingsRow(readings.fermenter, readings.og) {
                     field("Notes") { textArea { name = "notes"; attributes["form"] = READINGS_FORM; +(batch.notes ?: "") } }
                     // Brew day ends with the OG; fermenting and packaging are on the brew's own page.
@@ -95,7 +97,8 @@ fun HTML.brewDayPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeS
         }
 
         js("brew-day.js")
-        if (Brewhouse.enabled && user.canWrite && batch.isOnBrewDay) {
+        if (onBrewhouse) {
+            js("temp-chart.js")
             js("brewhouse.js")
             if (Push.enabled) js("push.js")
         }
@@ -134,7 +137,7 @@ private fun FlowContent.mashTimer(recipe: Recipe, batch: Batch) {
             attributes["data-key"] = batch.id.toString()
             +clock(first.timeMin)
         }
-        p("timer-status") { id = "mash-status"; +"Bring the mash to ${fmt(first.tempC, 1)} °C, then start." }
+        p("timer-status") { id = "mash-status" }
         div("timer-controls") {
             button(type = ButtonType.button, classes = "btn primary") { id = "mash-start"; +"Start" }
             button(type = ButtonType.button, classes = "btn") { id = "mash-next"; +"End step" }
@@ -179,6 +182,7 @@ private fun FlowContent.boilTimer(recipe: Recipe, batch: Batch) {
                 additions.forEach { a ->
                     li {
                         attributes["data-remaining"] = a.minutesBeforeEnd.toString()
+                        if (a.minutesBeforeEnd == 0) attributes["data-flame-out"] = ""
                         span("at") { +(if (a.minutesBeforeEnd == 0) "flame-out" else "${a.minutesBeforeEnd} min") }
                         span("what") { +a.what }
                     }
@@ -199,18 +203,18 @@ private fun FlowContent.whirlpoolTimer(recipe: Recipe, batch: Batch, user: User)
         div("timer-clock") {
             id = "whirlpool-clock"
             attributes["data-stand"] = stand.toString()
-            attributes["data-key"] = batch.id.toString()
             attributes["data-temp"] = temp
+            attributes["data-key"] = batch.id.toString()
             +clock(stand)
         }
-        p("timer-status") { id = "whirlpool-status"; +"Chill to $temp °C, add these, then start the stand." }
+        p("timer-status") { id = "whirlpool-status"; +"Add these, then start the stand." }
         div("timer-controls") {
             button(type = ButtonType.button, classes = "btn primary") { id = "whirlpool-start"; +"Start" }
             button(type = ButtonType.button, classes = "btn") { id = "whirlpool-reset"; +"Reset" }
         }
         ul("boil-adds") {
             id = "whirlpool-adds"
-            adds.forEach { a -> li { span("at") { +"$temp °C" }; span("what") { +a.what } } }
+            adds.forEach { a -> li { span("what") { +a.what } } }
         }
     }
 }

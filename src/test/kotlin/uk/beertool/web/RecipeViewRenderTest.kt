@@ -23,10 +23,28 @@ class RecipeViewRenderTest {
     fun `should render a recipe whose mash schedule moves the attenuation`() {
         val html = render(recipe(mashSteps = listOf(MashStep(63.0, 45), MashStep(72.0, 20))))
 
-        html shouldContain "Brew day"
+        html shouldContain "Batch"
         html shouldContain "Estimates"
         html shouldContain """<table class="bill mash">"""
         html shouldContain "Rest"
+    }
+
+    @Test
+    fun `should show the mash water to measure out before brew day`() {
+        val html = render(recipe(mashSteps = listOf(MashStep(66.0, 60))))
+
+        html.visibleText() shouldContain "Mash water"
+        html.visibleText() shouldContain "Grain 5.00 kg"
+        html.visibleText() shouldContain "Strike temp"
+        html.visibleText() shouldContain "Sparge"
+    }
+
+    @Test
+    fun `should give each fermentable its share of the grist`() {
+        val html = render(recipe(mashSteps = listOf(MashStep(66.0, 60))))
+
+        html.visibleText() shouldContain "Share (%)"
+        html shouldContain Regex("""Pilsner</td>.*?<td class="num">100</td>""", RegexOption.DOT_MATCHES_ALL)
     }
 
     @Test

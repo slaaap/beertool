@@ -346,6 +346,7 @@ private fun FlowContent.assistantSection(user: User, endpoint: String, newToken:
 }
 
 private fun FlowContent.brewhouseSection(user: User, status: Status, apiUrl: String, newKey: String?) {
+    val key = BrewhouseKeyRepository.find(user.id)
     sectionHead("Brewhouse")
     div("stack") {
         field("Status") {
@@ -353,7 +354,8 @@ private fun FlowContent.brewhouseSection(user: User, status: Status, apiUrl: Str
                 when {
                     status.online -> +("Online" + (status.report?.software?.let { " · $it" } ?: ""))
                     status.lastSeenAt != null -> { +"Offline · last seen "; localTime(status.lastSeenAt) }
-                    else -> +"Not connected yet"
+                    key != null -> +"Waiting for the controller to sync"
+                    else -> +"Not connected"
                 }
             }
         }
@@ -361,11 +363,11 @@ private fun FlowContent.brewhouseSection(user: User, status: Status, apiUrl: Str
     }
     newKey?.let {
         div("token-box") {
+            attributes["data-shown-at"] = CONNECTIONS
             p { strong { +"Copy the brewhouse key now." }; +" It won't be shown again. Enter it in the controller with the API URL above." }
             code("token") { +it }
         }
     }
-    val key = BrewhouseKeyRepository.find(user.id)
     if (key != null) {
         ul("conn-list") {
             connRow("Brewhouse key", usage(key.createdAt, key.lastUsedAt)) {
@@ -410,6 +412,7 @@ private fun FlowContent.accessTokens(tokens: List<ApiToken>, endpoint: String, n
     if (!Mcp.tokensEnabled) p("muted") { +"Personal tokens are switched off on this server, so these don't work." }
     newToken?.let {
         div("token-box") {
+            attributes["data-shown-at"] = CONNECTIONS
             p { strong { +"Copy the token for “${it.name}” now." }; +" It won't be shown again." }
             code("token") { +it.token }
             p("muted") { +"To connect Claude Code with it:" }
@@ -446,6 +449,7 @@ private fun TBODY.waterSourceRow(i: Int, source: WaterSource?) {
         td("c-name") { textInput(name = "waterSources.$i.name") { value = source?.name ?: ""; placeholder = "e.g. Tap" } }
         WATER_IONS.forEach { ion ->
             td("num") {
+                attributes["data-label"] = ion.label
                 numberInput(name = "waterSources.$i.${ion.field}") {
                     value = source?.profile?.let { fmt(ion.of(it), 1) } ?: ""; numAttrs("0.1")
                 }

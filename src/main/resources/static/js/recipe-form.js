@@ -2,16 +2,23 @@
   var form = document.getElementById('recipe-form');
   if (!form) return;
 
-  var debounce;
+  var debounce, stats = document.getElementById('stats'), problem = document.createElement('p');
+  problem.className = 'alert'; problem.hidden = true;
+  stats.parentNode.insertBefore(problem, stats);
 
   window.recalc = function () {
     clearTimeout(debounce);
     debounce = setTimeout(function () {
       fetch('/recipes/calculate', { method: 'POST', body: new FormData(form) })
-        .then(function (r) { return r.text(); })
-        .then(function (html) {
+        .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, html: html }; }); })
+        .then(function (res) {
           var t = document.createElement('template');
-          t.innerHTML = html;
+          t.innerHTML = res.html;
+          // Estimates for a form the server refused would be the last good ones, so they fade and say why.
+          var refused = !res.ok && t.content.querySelector('.alert');
+          [stats, document.getElementById('estimate-strip')].forEach(function (el) { el.classList.toggle('stale', !res.ok); });
+          problem.hidden = res.ok;
+          if (!res.ok) { problem.textContent = refused ? refused.textContent : 'These estimates are out of date.'; return; }
           t.content.querySelectorAll('[data-slot]').forEach(function (slot) {
             document.getElementById(slot.dataset.slot).innerHTML = slot.innerHTML;
           });

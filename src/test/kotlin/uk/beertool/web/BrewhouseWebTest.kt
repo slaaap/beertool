@@ -33,6 +33,9 @@ import uk.beertool.brewhouse.BREWHOUSE_WEB_PATH
 import uk.beertool.brewhouse.Brewhouse
 import uk.beertool.brewhouse.BrewhouseConfig
 import uk.beertool.brewhouse.BrewhouseKeyRepository
+import uk.beertool.brewhouse.BrewhouseReadingRepository
+import uk.beertool.brewhouse.Phase
+import uk.beertool.brewhouse.Reading
 import uk.beertool.brewhouse.WIDGET_POLICY
 import uk.beertool.brewhouse.configureBrewhouse
 import uk.beertool.db.TestDatabase
@@ -44,6 +47,7 @@ import uk.beertool.recipe.RecipeRepository
 import uk.beertool.telegram.Telegram
 import uk.beertool.user.SingleUser
 import uk.beertool.user.UserRepository
+import java.time.Instant
 import java.util.UUID
 
 class BrewhouseWebTest {
@@ -262,13 +266,36 @@ class BrewhouseWebTest {
     }
 
     @Test
-    fun `should show on Connections that the brewhouse has not connected yet, with the URL to give it`() = brewhouseWebApp { brewer ->
+    fun `should keep the brewhouse temperature chart on the brew's page after brew day`() = brewhouseWebApp { brewer ->
+        val client = signedIn(brewer)
+        BrewhouseReadingRepository.add(brewer.batchId, Reading(Instant.parse("2026-11-28T10:00:00Z"), Phase.MASH, tempC = 64.0, targetC = 66.0))
+        BrewhouseReadingRepository.add(brewer.batchId, Reading(Instant.parse("2026-11-28T10:01:00Z"), Phase.MASH, tempC = 66.0, targetC = 66.0))
+
+        val page = client.get(brewer.brewDayUrl.removeSuffix("/brew")).bodyAsText()
+
+        page shouldContain "Temperature"
+        page shouldContain "data-readings=\"readings-data\""
+        page shouldContain "\"tempC\":64.0"
+    }
+
+    @Test
+    fun `should leave the panel off the Brew Day page for a brewer who never connected a brewhouse`() = brewhouseWebApp { brewer ->
+        val client = signedIn(brewer)
+        BrewhouseKeyRepository.revoke(UserRepository.findByEmail(brewer.email)!!.user.id)
+
+        val page = client.get(brewer.brewDayUrl).bodyAsText()
+
+        page shouldNotContain "id=\"bh\""
+    }
+
+    @Test
+    fun `should show on Connections that the brewhouse has a key but has not synced yet, with the URL to give it`() = brewhouseWebApp { brewer ->
         val client = signedIn(brewer)
 
         val page = client.get("/settings/connections").bodyAsText()
 
         page shouldContain "Brewhouse"
-        page shouldContain "Not connected yet"
+        page shouldContain "Waiting for the controller to sync"
         page shouldContain "$BREWHOUSE_PATH</code>"
         page shouldContain "Make a new key"
         page shouldNotContain "Personal tokens"

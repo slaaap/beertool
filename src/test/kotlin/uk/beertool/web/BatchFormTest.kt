@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 
 class BatchFormTest {
 
@@ -54,5 +55,34 @@ class BatchFormTest {
         val form = BatchForm(measuredPostBoilVolumeL = 0.0)
 
         shouldThrow<InvalidInput> { form.toNewBatch(recipeId = 1) }
+    }
+
+    @Test
+    fun `should refuse an FG at or above the OG, as swapped readings would log a negative ABV`() {
+        val form = BatchForm(measuredOg = 1.010, measuredFg = 1.042)
+
+        val error = shouldThrow<InvalidInput> { form.toNewBatch(recipeId = 1) }
+
+        error.message shouldBe "The FG must be lower than the OG."
+    }
+
+    @Test
+    fun `should refuse a packaged date before the brew date`() {
+        val form = BatchForm(brewDate = LocalDate.of(2026, 10, 10), packagedDate = LocalDate.of(2026, 10, 1))
+
+        val error = shouldThrow<InvalidInput> { form.toNewBatch(recipeId = 1) }
+
+        error.message shouldBe "The packaged date is before the brew date."
+    }
+
+    @Test
+    fun `should refuse a packaged date in the future but allow tomorrow for a clock ahead of the server`() {
+        val today = LocalDate.of(2026, 11, 29)
+
+        val tomorrow = BatchForm(packagedDate = today.plusDays(1)).toNewBatch(recipeId = 1, today = today)
+        val error = shouldThrow<InvalidInput> { BatchForm(packagedDate = today.plusDays(14)).toNewBatch(recipeId = 1, today = today) }
+
+        tomorrow.packagedDate shouldBe today.plusDays(1)
+        error.message shouldBe "The packaged date is in the future."
     }
 }

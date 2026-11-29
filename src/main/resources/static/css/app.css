@@ -197,8 +197,6 @@ td .btn { padding:5px; }
 .stage-title { margin:28px 0 12px; }
 .staged .stage-title { display:none; }
 .stage-readings { margin-top:22px; }
-.readings-hint { margin-top:12px; }
-.readings-hint p { margin:0 0 8px; }
 .stage-readings .actions, .stage > input[type=submit] { margin-top:4px; }
 .stage input[type=submit].btn.primary { width:100%; justify-content:center; padding:13px; font-size:16px; margin-top:14px; }
 .stage .field textarea { min-height:110px; }
@@ -232,7 +230,9 @@ table.mash-plan tr.done td { opacity:0.45; text-decoration:line-through; }
 .boil-adds li::after { flex:0 0 auto; white-space:nowrap; }
 .boil-adds li.now { border-color:var(--accent); background:var(--accent-soft); font-weight:600; }
 .boil-adds li.now .at { color:var(--accent); }
-.boil-adds li.done { opacity:0.45; text-decoration:line-through; }
+/* Past its minute but never ticked: dimmed, never struck through, so it can't pass for added. */
+.boil-adds li.done { opacity:0.6; cursor:pointer; }
+.boil-adds li.done::after { content:"not ticked"; margin-left:auto; color:var(--muted); font-size:13px; }
 .boil-adds li.late { opacity:1; text-decoration:none; border-color:var(--danger); background:var(--danger-soft); cursor:pointer; }
 .boil-adds li.late .at { color:var(--danger); }
 .boil-adds li.late::after { content:"late - add now"; margin-left:auto; color:var(--danger); font-size:13px; font-weight:600; }
@@ -438,3 +438,23 @@ code.token { display:block; padding:8px 10px; background:var(--surface); border:
 .inline-form input { height:38px; box-sizing:border-box; }
 .stack { display:flex; flex-direction:column; gap:16px; margin-bottom:8px; }
 .stack p, .stack .conn-list { margin:0; }
+.sound-prompt:not([hidden]) ~ .silent-toggle { display:none; }
+.stale { opacity:0.45; }
+
+/* On a phone each water source is a card: the name, then its six ions in a grid, each labelled, so none runs off screen. */
+@media (max-width:640px) {
+  table.water-sources thead { display:none; }
+  table.water-sources, table.water-sources tbody { display:block; }
+  .table-scroll table.water-sources { min-width:0; }
+  table.water-sources tr { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px 8px; padding:10px 0; border-bottom:1px solid var(--hairline); }
+  table.water-sources td { display:block; padding:0; border:0; min-width:0; }
+  table.water-sources td input { width:100%; min-width:0; }
+  table.water-sources td.c-name { grid-column:1 / 3; grid-row:1; width:auto; }
+  table.water-sources td.right { grid-column:3; grid-row:1; justify-self:end; align-self:center; }
+  table.water-sources td[data-label]::before { content:attr(data-label); display:block; font-size:12px; color:var(--muted); }
+}
+table.bill:has(tbody:empty) thead { display:none; }
+.estimate-strip { position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; justify-content:center; gap:4px 14px; margin:16px -16px 0;
+  padding:8px 16px calc(8px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--hairline);
+  font-family:var(--font-mono); font-size:14px; }
+.estimate-strip .k { font-family:var(--font-body); font-size:11px; font-weight:600; letter-spacing:0.04em; color:var(--muted); }

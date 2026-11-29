@@ -40,7 +40,7 @@ class BrewAlertsTest {
 
         val alerts = brewAlerts(previous, session(Phase.FAULT, fault = "Thermometer lost"), hops)
 
-        alerts.single().body shouldBe "Thermometer lost. Fix it, then Resume or Stop."
+        alerts.single().body shouldBe "Thermometer lost."
     }
 
     @Test
@@ -90,13 +90,24 @@ class BrewAlertsTest {
     }
 
     @Test
-    fun `should leave the whirlpool additions out of flame-out`() {
+    fun `should say to chill in the flame-out alert rather than in a second one`() {
         val previous = session(Phase.BOIL, boilLeftMin = 0.02)
 
         val alerts = brewAlerts(previous, session(Phase.COOLING, targetC = 80.0), hops)
 
         alerts.map { it.title to it.body } shouldBe listOf(
-            "Flame-out: add now" to "Saaz 50 g",
+            "Flame-out: add now" to "Saaz 50 g. Then chill to 80 °C for the whirlpool.",
+        )
+    }
+
+    @Test
+    fun `should say to chill on its own when nothing goes in at flame-out`() {
+        val previous = session(Phase.BOIL, boilLeftMin = 0.02)
+        val noFlameOut = hops.filterNot { it.minutesBeforeEnd == 0 && !it.whirlpool }
+
+        val alerts = brewAlerts(previous, session(Phase.COOLING, targetC = 80.0), noFlameOut)
+
+        alerts.map { it.title to it.body } shouldBe listOf(
             "Boil done: start chilling" to "The whirlpool additions go in at 80 °C.",
         )
     }

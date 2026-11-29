@@ -21,6 +21,9 @@ fun Application.configureErrorPages() {
         exception<InvalidInput> { call, cause ->
             call.respondErrorPage(HttpStatusCode.BadRequest, "That didn't add up", cause.message)
         }
+        status(HttpStatusCode.NotFound) { call, _ ->
+            if (!call.isApi()) call.respondErrorPage(HttpStatusCode.NotFound, "Not found", "There's nothing at this address. It may have been deleted.")
+        }
         exception<Throwable> { call, cause ->
             val status = defaultExceptionStatusCode(cause) ?: HttpStatusCode.InternalServerError
             when {

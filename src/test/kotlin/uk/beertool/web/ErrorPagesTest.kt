@@ -67,6 +67,23 @@ class ErrorPagesTest {
     }
 
     @Test
+    fun `should say a recipe is not found rather than drop the brewer on the list`() = webApp { client, _ ->
+        val response = client.get("/recipes/9999")
+
+        response.status shouldBe HttpStatusCode.NotFound
+        response.bodyAsText() shouldContain "Not found"
+    }
+
+    @Test
+    fun `should answer an unknown address with a page that has the way back`() = webApp { client, _ ->
+        val response = client.get("/recipes/1/batches/1/nope")
+
+        response.status shouldBe HttpStatusCode.NotFound
+        response.bodyAsText() shouldContain "Not found"
+        response.bodyAsText() shouldContain "href=\"/recipes\""
+    }
+
+    @Test
     fun `should answer a malformed address with a friendly page`() = webApp { client, _ ->
         val response = client.get("/recipes/not-a-number")
 

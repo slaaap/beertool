@@ -14,6 +14,8 @@ import uk.beertool.recipe.Recipe
 import uk.beertool.recipe.RecipeStats
 import uk.beertool.recipe.RecipeSummary
 import uk.beertool.recipe.inBrewOrder
+import uk.beertool.recipe.mashGrainKg
+import uk.beertool.recipe.mashWater
 import uk.beertool.recipe.unmaltedFraction
 import uk.beertool.recipe.waterReport
 import uk.beertool.user.BrewerPreferences
@@ -36,7 +38,7 @@ fun HTML.recipeListPage(user: User, recipes: Page<RecipeSummary>, brews: Map<Lon
 
         if (recipes.total == 0) {
             div("empty") {
-                if (term.isBlank()) +"No recipes yet. Write your first one and the numbers will follow."
+                if (term.isBlank()) +"No recipes yet."
                 else +"Nothing matches “$term”."
             }
             return@page
@@ -101,24 +103,26 @@ private fun <T> FlowContent.billTable(
 private fun FlowContent.fermentableStages(recipe: Recipe) {
     val bill = recipe.fermentables.inBrewOrder()
     if (bill.isEmpty()) return
+    val totalKg = bill.sumOf { it.amountKg }
     sectionHead("Fermentables")
     FERMENTABLE_SECTIONS.forEach { section ->
         val rows = bill.filter { it.usage == section.usage }
         if (rows.isEmpty()) return@forEach
         div("stage") {
             stageTitle(section.label)
+            val extract = rows.any { it.extractPercent != null }
             scrollTable("bill ferm") {
-                thead { tr { fermentableStageColumns(section) } }
+                thead { tr { fermentableStageColumns(section, extract, share = totalKg > 0) } }
                 tbody {
                     rows.forEach { f ->
                         tr {
                             td { +f.name }
                             numCell(f.amountKg, decimals = 3)
                             td { +prettify(f.type.name) }
-                            emptyCell()
+                            if (totalKg > 0) numCell(f.amountKg / totalKg * 100, decimals = 0) else emptyCell()
                             if (section.usage.takesTime) numCell(f.boilTimeMin) else emptyCell()
                             numCell(f.colourEbc, decimals = 0)
-                            numCell(f.extractPercent, decimals = 1)
+                            if (extract) numCell(f.extractPercent, decimals = 1) else emptyCell()
                         }
                     }
                 }
@@ -176,11 +180,13 @@ fun HTML.recipeViewPage(user: User, recipe: Recipe, stats: RecipeStats, brews: L
         }
         recipe.description?.let { p { +it } }
 
-        sectionHead("Brew day")
+        sectionHead("Batch")
         div("stats") { brewDayTiles(recipe) }
 
         sectionHead("Estimates")
         div("stats") { statsTiles(stats) }
+
+        mashWaterTiles(recipe, user.preferences)
 
         billTable("Mash", recipe.mashSteps, TR::mashHead, "bill mash") { m ->
             stepNumberCell()
@@ -224,5 +230,17 @@ fun HTML.recipeViewPage(user: User, recipe: Recipe, stats: RecipeStats, brews: L
         }
         if (brews.isEmpty()) div("empty") { +"Not brewed yet." }
         else batchTable(brews, showRecipe = false)
+    }
+}
+
+// What to measure out before brew day, from the brewer's mash thickness and grain absorption.
+private fun FlowContent.mashWaterTiles(recipe: Recipe, prefs: BrewerPreferences) {
+    val water = recipe.mashWater(prefs.mashThicknessLPerKg, prefs.grainAbsorptionLPerKg) ?: return
+    sectionHead("Mash water")
+    div("stats") {
+        statTile("Grain", fmt(recipe.mashGrainKg(), 2), "kg")
+        statTile("Strike", fmt(water.strikeVolumeL, 1), "L")
+        statTile("Strike temp", fmt(water.strikeTempC, 1), "°C", accent = true)
+        statTile("Sparge", fmt(water.spargeVolumeL, 1), "L")
     }
 }

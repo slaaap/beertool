@@ -30,3 +30,19 @@
     t.textContent = new Date(t.getAttribute('datetime')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   });
 })();
+
+// A secret is shown once in a form's answer, so a reload must not post the form again and replace it.
+(function () {
+  var box = document.querySelector('.token-box[data-shown-at]');
+  if (!box) return;
+  history.replaceState(null, '', box.getAttribute('data-shown-at'));
+  [].forEach.call(box.querySelectorAll('code.token'), function (code) {
+    if (!navigator.clipboard) return;
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'btn small'; btn.textContent = 'Copy';
+    btn.onclick = function () {
+      navigator.clipboard.writeText(code.textContent).then(function () { btn.textContent = 'Copied'; });
+    };
+    code.after(btn);
+  });
+})();

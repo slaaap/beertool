@@ -3,21 +3,21 @@
   var btn = document.getElementById('push-enable');
   if (!btn || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
 
-  var key = btn.getAttribute('data-key'), registration = null;
+  var key = btn.getAttribute('data-key'), path = btn.getAttribute('data-path'), registration = null;
 
   function keyBytes(text) {
     var b64 = (text + '==='.slice((text.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/');
     return Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });
   }
   function save(subscription) {
-    return fetch('/push/subscriptions', {
+    return fetch(path, {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(subscription)
     }).then(function (r) { if (!r.ok) throw new Error('beertool answered ' + r.status); });
   }
   function offer(on) { btn.hidden = !on || Notification.permission === 'denied'; }
 
   // A subscription the browser already has is sent again, so beertool keeps it even if it once dropped it.
-  navigator.serviceWorker.register('/sw.js').then(function (r) {
+  navigator.serviceWorker.register(btn.getAttribute('data-worker')).then(function (r) {
     registration = r;
     return r.pushManager.getSubscription();
   }).then(function (existing) {

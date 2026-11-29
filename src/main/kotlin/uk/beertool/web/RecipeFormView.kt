@@ -19,6 +19,7 @@ import uk.beertool.recipe.RecipeStats
 import uk.beertool.recipe.RecipeYeast
 import uk.beertool.recipe.YeastUsage
 import uk.beertool.recipe.inBrewOrder
+import uk.beertool.recipe.waterReport
 import uk.beertool.user.BrewerPreferences
 import uk.beertool.user.User
 
@@ -107,6 +108,7 @@ fun HTML.recipeFormPage(user: User, recipe: Recipe?, stats: RecipeStats) {
 
             sectionHead("Estimates")
             div { id = "stats"; div("stats") { statsTiles(stats) } }
+            div("estimate-strip") { id = "estimate-strip"; estimateStrip(stats, recipe?.waterReport(prefs)?.mashPh) }
         }
 
         prototypeRow(MASH) { mashStepRow(0, null) }

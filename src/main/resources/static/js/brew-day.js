@@ -133,7 +133,7 @@ var alerts = (function () {
     if (a.later) {
       var later = el('button', 'btn bd-alert-later', a.later);
       later.type = 'button';
-      later.onclick = function () { queue.shift(); render(); };
+      later.onclick = function () { queue.shift(); if (a.skipped) a.skipped(); render(); };
       card.appendChild(later);
     }
     if (queue.length > 1) card.appendChild(el('p', 'muted', (queue.length - 1) + ' more after this'));
@@ -141,9 +141,11 @@ var alerts = (function () {
     ok.focus();
   }
   return {
+    // An alert marked first goes ahead of older ones, as what is due now matters more than what was missed.
     show: function (a) {
       if (a.id && queue.some(function (q) { return q.id === a.id; })) return;
-      queue.push(a); sound.ring(); render();
+      if (a.first) queue.unshift(a); else queue.push(a);
+      sound.ring(); render();
     },
     dismiss: function (id) {
       var before = queue.length;
@@ -155,6 +157,10 @@ var alerts = (function () {
 
 // A brewhouse report is a few seconds old and its time left is rounded, so only a gap beyond that moves a page clock.
 var SNAP_S = 5;
+// A clock last seen this close to zero ran out rather than being stopped early; the push alerts use the same minute.
+var RAN_OUT_S = 60;
+
+function boilAlertId(at) { return 'boil-' + at; }
 
 function clockTime(ms) { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 
@@ -176,7 +182,7 @@ function silentToggle(before) {
   b.type = 'button'; b.className = 'notice silent-toggle';
   function render(t) {
     t.classList.toggle('on', sound.onSilent());
-    t.textContent = sound.onSilent() ? 'Alarms ring on silent. Tap to follow the silent switch.' : 'Phone on silent? Alarms won’t sound. Tap to ring on silent.';
+    t.textContent = sound.onSilent() ? 'Alarms ring even when the phone is on silent. Tap to change.' : 'Phone on silent? Alarms won’t sound. Tap to ring on silent.';
   }
   b.onclick = function () { sound.setOnSilent(!sound.onSilent()); silentToggles.forEach(render); };
   silentToggles.push(b); render(b);
@@ -234,8 +240,7 @@ function tabClock(stage, text) {
     tabClock('boil', running ? clock.textContent : '');
     sound.hold('boil', running);
     status.textContent = waiting ? 'Starts when the brewhouse reports a boil.' : stopped ? 'The brewhouse stopped the boil.' :
-      (external && left > 0 ? 'Timed by the brewhouse. ' : '') +
-      (running ? 'Flame-out at ' + clockTime(endAt) : left === 0 ? 'Flame-out. Time to chill.' : left < total ? 'Paused.' : '');
+      running ? 'Flame-out at ' + clockTime(endAt) : left === 0 ? 'Flame-out.' : left < total ? 'Paused.' : '';
     prompt(running && !external);
     btn.hidden = external || (left === 0 && !running);
     reset.hidden = external;
@@ -250,7 +255,7 @@ function tabClock(stage, text) {
     });
   }
 
-  function confirmAdded(at) { added[at] = true; delete late[at]; delete pending[at]; alerts.dismiss('boil-' + at); save(); render(); }
+  function confirmAdded(at) { added[at] = true; delete late[at]; delete pending[at]; alerts.dismiss(boilAlertId(at)); save(); render(); }
 
   // A throttled or locked page can skip an addition's minute, so anything now due or past that hasn't sounded sounds late.
   function fireDue() {
@@ -268,9 +273,13 @@ function tabClock(stage, text) {
     at = Number(at);
     pending[at] = true;
     var what = rows.filter(function (x) { return minuteOf(x) === at; }).map(function (x) { return x.querySelector('.what').textContent; });
+    var whirlpool = document.getElementById('whirlpool-clock');
+    // Flame-out is also when chilling starts, so one alert says both rather than two in a row.
+    if (at === 0 && whirlpool) what.push('Then chill to ' + whirlpool.getAttribute('data-temp') + ' °C for the whirlpool.');
     alerts.show({
-      id: 'boil-' + at, title: at === 0 ? 'Flame-out: add now' : (late[at] ? 'Late: ' : '') + 'Add at ' + at + ' min',
-      lines: what, button: 'Added', done: function () { confirmAdded(at); }
+      id: boilAlertId(at), title: at === 0 ? 'Flame-out: add now' : (late[at] ? 'Late: ' : '') + 'Add at ' + at + ' min',
+      lines: what, button: 'Added', done: function () { confirmAdded(at); }, first: true,
+      later: 'Skip', skipped: function () { delete late[at]; delete pending[at]; save(); render(); }
     });
   }
 
@@ -357,7 +366,7 @@ function tabClock(stage, text) {
     // A boil that ran out reaches flame-out and its addition; a boil stopped early, or a page opened afterwards, stays quiet.
     finish: function () {
       takeOver();
-      stopped = boiled && lastSeconds > 60;
+      stopped = boiled && lastSeconds > RAN_OUT_S;
       if (!boiled || stopped) silencePast(0);
       following = false; waiting = false;
       clearInterval(timer); timer = null; running = false; left = stopped ? Math.round(lastSeconds) : 0;
@@ -366,7 +375,7 @@ function tabClock(stage, text) {
     // A new run on the brewhouse starts with no addition ticked, as the hidden Reset can't clear them.
     newRun: function () {
       fired = {}; late = {}; added = {}; pending = {}; boiled = stopped = false; lastSeconds = null;
-      rows.forEach(function (r) { alerts.dismiss('boil-' + minuteOf(r)); });
+      rows.forEach(function (r) { alerts.dismiss(boilAlertId(minuteOf(r))); });
       save(); render();
     },
     release: function () {
@@ -381,7 +390,7 @@ function tabClock(stage, text) {
   confirmTap(reset, function () {
     clearInterval(timer); timer = null; running = false;
     left = total; fired = {}; late = {}; added = {}; pending = {}; clearSaved();
-    rows.forEach(function (r) { alerts.dismiss('boil-' + minuteOf(r)); });
+    rows.forEach(function (r) { alerts.dismiss(boilAlertId(minuteOf(r))); });
     btn.textContent = 'Start'; render();
   });
   rows.forEach(function (r) {
@@ -399,7 +408,6 @@ function tabClock(stage, text) {
   if (!clock) return;
 
   var total = parseInt(clock.getAttribute('data-stand'), 10) * 60;
-  var temp = clock.getAttribute('data-temp');
   var key = 'whirlpool:' + clock.getAttribute('data-key');
   var btn = document.getElementById('whirlpool-start');
   var reset = document.getElementById('whirlpool-reset');
@@ -421,16 +429,16 @@ function tabClock(stage, text) {
     reset.hidden = external;
     btn.textContent = running ? 'Pause' : left < total && left > 0 ? 'Resume' : 'Start';
     status.textContent =
-      waiting ? 'Chill to ' + temp + ' °C. The stand starts when the brewhouse reads it.' :
-      total === 0 ? 'Chill to ' + temp + ' °C and add these.' :
-      left === 0 ? 'Stand done. Chill to pitching temperature.' :
-      running ? (external ? 'Timed by the brewhouse. ' : '') + 'Stand ends at ' + clockTime(endAt) :
-      left < total ? 'Paused.' : 'Chill to ' + temp + ' °C, add these, then start the stand.';
+      waiting ? 'The stand starts by itself at temperature.' :
+      total === 0 ? 'Add these.' :
+      left === 0 ? 'Stand done.' :
+      running ? 'Stand ends at ' + clockTime(endAt) :
+      left < total ? 'Paused.' : 'Add these, then start the stand.';
   }
   function stop() { clearInterval(timer); timer = null; running = false; }
   function done() {
     stop(); left = 0; save(); render();
-    alerts.show({ id: 'whirlpool-done', title: 'Whirlpool stand done', lines: ['Chill to pitching temperature.'] });
+    alerts.show({ id: 'whirlpool-done', title: 'Whirlpool stand done', lines: [] });
   }
   function tick() {
     if (!running) return;
@@ -473,7 +481,7 @@ function tabClock(stage, text) {
     // A stand that ran out rings; one stopped early, or a page opened afterwards, stays quiet.
     finish: function () {
       takeOver(); waiting = false;
-      var ranOut = lastSeconds != null && lastSeconds <= 60;
+      var ranOut = lastSeconds != null && lastSeconds <= RAN_OUT_S;
       lastSeconds = null;
       if (ranOut) done(); else { stop(); left = 0; render(); }
     },
@@ -534,15 +542,11 @@ function tabClock(stage, text) {
     tabClock('mash', running ? clock.textContent : '');
     sound.hold('mash', running);
     status.textContent =
-      done ? 'Mash done. Time to sparge.' :
-      waiting ? 'Starts when the grain is in. Timed by the brewhouse.' :
-      external ? (heating ? 'Step ' + (step + 1) + ' · heating to ' + steps[step].temp + ' °C' :
-        running ? 'Step ' + (step + 1) + ' · hold ' + steps[step].temp + ' °C until ' + clockTime(endAt) :
-        'Paused at step ' + (step + 1)) + '. Timed by the brewhouse.' :
-      running ? 'Step ' + (step + 1) + ' · hold ' + steps[step].temp + ' °C until ' + clockTime(endAt) :
-      !fresh ? 'Paused at step ' + (step + 1) + '.' :
-      step > 0 ? 'Step ' + step + ' done. Raise the mash to ' + steps[step].temp + ' °C, then start.' :
-      'Bring the mash to ' + steps[0].temp + ' °C, then start.';
+      done ? 'Mash done.' :
+      waiting ? 'Starts when the grain is in.' :
+      external && heating ? 'Heating.' :
+      running ? 'Hold until ' + clockTime(endAt) :
+      !fresh ? 'Paused.' : '';
   }
 
   function stopTicking() { clearInterval(timer); timer = null; }
@@ -564,8 +568,8 @@ function tabClock(stage, text) {
       var ended = step + 1;
       finishStep();
       alerts.show({
-        id: 'mash-step', title: 'Step ' + ended + ' done',
-        lines: [step < steps.length ? 'Raise the mash to ' + steps[step].temp + ' °C, then start the next step.' : 'Mash done. Time to sparge.']
+        id: 'mash-step', title: step < steps.length ? 'Step ' + ended + ' done' : 'Mash done',
+        lines: step < steps.length ? ['Raise to ' + steps[step].temp + ' °C.'] : []
       });
       return;
     }
@@ -744,63 +748,28 @@ function tabClock(stage, text) {
   next.onclick = function () { go(at + 1); };
 })();
 
-// A blank reading means "not measured", so a Save with a stage's fields all blank would quietly keep nothing; offer the plan instead.
+// The brewer measures every reading, so one left blank matched the plan and is saved as the plan.
 (function () {
   var form = document.getElementById('readings');
   if (!form) return;
-  var hints = [];
 
-  function plan(i) { return (i.placeholder || '').replace(/^plan\s*/, ''); }
-  function hint(row, message, label, fill, submit) {
-    var old = row.querySelector('.readings-hint');
-    if (old) { old.remove(); hints.splice(hints.indexOf(old), 1); }
-    var h = document.createElement('div');
-    h.className = 'notice readings-hint';
-    var text = document.createElement('p');
-    text.textContent = message;
-    h.appendChild(text);
-    if (label) {
-      var use = document.createElement('button');
-      use.type = 'button'; use.className = 'btn'; use.textContent = label;
-      use.onclick = function () { fill(); form.requestSubmit(submit); };
-      h.appendChild(use);
-    }
-    row.insertBefore(h, submit);
-    hints.push(h);
+  function fill(scope) {
+    [].forEach.call(scope.querySelectorAll('input[data-plan][form="' + form.id + '"]'), function (i) { if (i.value === '') i.value = i.getAttribute('data-plan'); });
   }
-  function fillBlank(inputs) { inputs.forEach(function (i) { if (i.value === '' && plan(i)) i.value = plan(i); }); }
 
-  // Brew day ends with the OG, so finishing without one asks first; a planned OG is only ever saved on purpose,
-  // as it would pass for a measured one and the efficiency would just echo the plan.
+  // Finish closes brew day, so every stage's blanks are filled. Enter in a field submits through the form's first Save,
+  // so a plain save takes its stage from the field the brewer was in.
   form.addEventListener('submit', function (e) {
-    if (!e.submitter || e.submitter.id !== 'finish') return;
-    var row = e.submitter.closest('.stage-readings');
-    var og = row.querySelector('input[name=measuredOg]');
-    if (!og || og.value !== '') return;
-    e.preventDefault();
-    var planned = plan(og);
-    if (!planned) { hint(row, 'Enter the OG to finish brew day.', null, null, e.submitter); return; }
-    var inputs = [].slice.call(row.querySelectorAll('input[type=number]'));
-    hint(row, 'No OG measured.', 'Finish with the planned OG ' + planned, function () { fillBlank(inputs); }, e.submitter);
-  });
-
-  // Enter in a field submits through the form's first Save, so the stage is taken from the field the brewer was in.
-  form.addEventListener('submit', function (e) {
+    if (e.submitter && e.submitter.id === 'finish') { fill(document); return; }
     var focused = document.activeElement, from = focused && focused.closest && focused.closest('.stage-readings');
     var row = from || (e.submitter && e.submitter.closest('.stage-readings'));
-    if (!row) return;
-    var submit = row.querySelector('input[type=submit]:not(#finish)');
-    var inputs = [].slice.call(row.querySelectorAll('input[type=number]'));
-    var volumes = inputs.filter(function (i) { return /VolumeL$/.test(i.name); });
-    // Clearing a value saved by mistake is a change worth saving, so only a stage that was blank and still is gets stopped.
-    var blank = inputs.every(function (i) { return i.value === '' && i.defaultValue === ''; });
-    if (!submit || !volumes.length || !blank) return;
-    e.preventDefault();
-    // Only volumes: a gravity taken from the plan would pass for a measured OG and skew the ABV.
-    hint(row, inputs.length > 1 ? 'Enter values' : 'Enter a value', 'Save the planned volume', function () { fillBlank(volumes); }, submit);
+    if (row) fill(row);
   });
-  form.ownerDocument.addEventListener('input', function (e) {
-    if (e.target.form === form) hints.forEach(function (h) { h.hidden = true; });
+
+  // A saved OG ends brew day, so Enter on the last stage only closes the keyboard; finishing takes the Finish button.
+  var finish = document.getElementById('finish'), last = finish && finish.closest('.stage-readings');
+  if (last) last.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.blur(); }
   });
 })();
 
@@ -814,7 +783,8 @@ function tabClock(stage, text) {
   function render() {
     btn.hidden = false;
     btn.classList.toggle('on', !!lock);
-    btn.textContent = lock ? 'Screen on' : want ? 'Keep screen on' : 'Screen can sleep';
+    btn.textContent = 'Keep screen on';
+    btn.setAttribute('aria-pressed', want ? 'true' : 'false');
   }
   function acquire() {
     if (!want || lock || asking || document.hidden) return;

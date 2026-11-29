@@ -288,6 +288,69 @@ class RecipeFormTest {
         map.keys shouldBe setOf("hops.99999999999.name")
     }
 
+    @Test
+    fun `should refuse to save a hop whose name was cleared rather than drop it`() {
+        val form = form("hops.0.name" to "", "hops.0.amountG" to "30", "hops.0.alphaAcid" to "6.5")
+
+        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+
+        error.message shouldBe "Every hop needs a name."
+    }
+
+    @Test
+    fun `should refuse to save a hop without an alpha acid rather than brew it as zero`() {
+        val form = form("hops.0.name" to "Cascade", "hops.0.amountG" to "30", "hops.0.alphaAcid" to "")
+
+        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+
+        error.message shouldBe "Cascade needs an alpha acid."
+    }
+
+    @Test
+    fun `should refuse to save a fermentable without a colour`() {
+        val form = form("fermentables.0.name" to "Crystal 60", "fermentables.0.amountKg" to "0.3", "fermentables.0.colourEbc" to "")
+
+        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+
+        error.message shouldBe "Crystal 60 needs a colour (EBC)."
+    }
+
+    @Test
+    fun `should still estimate a recipe that is half typed`() {
+        val form = form("hops.0.name" to "Cascade", "hops.0.amountG" to "30", "hops.1.name" to "", "hops.1.amountG" to "10")
+
+        val recipe = form.toNewRecipe()
+
+        recipe.hops.single().name shouldBe "Cascade"
+    }
+
+    @Test
+    fun `should save past an added yeast row left empty`() {
+        val form = form("yeasts.0.name" to "US-05", "yeasts.0.attenuation" to "77", "yeasts.1.name" to "", "yeasts.1.attenuation" to "75")
+
+        val recipe = form.toNewRecipe(complete = true)
+
+        recipe.yeasts.single().name shouldBe "US-05"
+    }
+
+    @Test
+    fun `should refuse a fermenter volume above the post-boil volume`() {
+        val form = form("postBoilVolumeL" to "20", "fermenterVolumeL" to "30")
+
+        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+
+        error.message shouldBe "The fermenter volume is more than the post-boil volume."
+    }
+
+    @Test
+    fun `should refuse a post-boil volume above the pre-boil volume`() {
+        val form = form("preBoilVolumeL" to "20", "postBoilVolumeL" to "24", "fermenterVolumeL" to "19")
+
+        val error = shouldThrow<InvalidInput> { form.toNewRecipe(complete = true) }
+
+        error.message shouldBe "The post-boil volume is more than the pre-boil volume."
+    }
+
     private fun form(vararg fields: Pair<String, String>): RecipeForm {
         val parameters = parametersOf(*fields.map { (k, v) -> k to listOf(v) }.toTypedArray())
         return Properties.decodeFromStringMap<RecipeForm>(parameters.toFormMap())

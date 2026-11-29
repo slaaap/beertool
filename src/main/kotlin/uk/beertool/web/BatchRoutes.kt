@@ -7,6 +7,7 @@ import io.ktor.server.resources.post
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.Route
 import uk.beertool.batch.BatchRepository
+import uk.beertool.brewhouse.BrewhouseReadingRepository
 import uk.beertool.common.paginate
 import uk.beertool.recipe.snapshot
 import uk.beertool.recipe.stats
@@ -68,7 +69,8 @@ fun Route.batchRoutes() {
 
     get<BatchRes> { res ->
         withBatch(res.recipeNo, res.no) { call, user, recipe, batch ->
-            call.respondHtml { batchViewPage(user, batch, recipe, recipe.stats(user.preferences.whirlpool)) }
+            val readings = BrewhouseReadingRepository.forBatch(batch.id)
+            call.respondHtml { batchViewPage(user, batch, recipe, recipe.stats(user.preferences.whirlpool), readings) }
         }
     }
 

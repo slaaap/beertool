@@ -48,6 +48,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 const val PUSH_PATH = "/push/subscriptions"
+const val SERVICE_WORKER_PATH = "/sw.js"
 
 private val log = LoggerFactory.getLogger("uk.beertool.push.Push")
 
@@ -197,7 +198,7 @@ fun Application.configurePush(config: PushConfig? = PushConfig.fromEnv(), gatewa
     val worker = Push::class.java.getResource("/push/sw.js")!!.readText()
     routing {
         // A service worker only reaches the pages under its own path, so it is served from the root rather than /static.
-        get("/sw.js") {
+        get(SERVICE_WORKER_PATH) {
             call.response.header("Cache-Control", "no-cache")
             call.respondText(worker, ContentType.Text.JavaScript)
         }

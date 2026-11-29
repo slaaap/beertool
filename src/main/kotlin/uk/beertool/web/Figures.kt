@@ -48,14 +48,14 @@ internal val FERMENTABLE_SECTIONS = FermentableUsage.all.map { usage ->
     FermentableSection(usage, primary = usage in setOf(FermentableUsage.MASH, FermentableUsage.BOIL, FermentableUsage.SECONDARY))
 }
 
-internal fun TR.fermentableStageColumns(section: FermentableSection) {
+internal fun TR.fermentableStageColumns(section: FermentableSection, extract: Boolean = true, share: Boolean = false) {
     head("Fermentable", SLOT_NAME)
     numHead("Amount", "kg", SLOT_AMOUNT)
     head("Type", SLOT_WHAT)
-    emptySlot(SLOT_USE)
+    if (share) numHead("Share", "%", SLOT_USE) else emptySlot(SLOT_USE)
     if (section.usage.takesTime) numHead("Time", "min", SLOT_TIME) else emptySlot(SLOT_TIME)
     numHead("EBC", slot = SLOT_PROP)
-    numHead("Extract", "%", SLOT_LAST)
+    if (extract) numHead("Extract", "%", SLOT_LAST) else emptySlot(SLOT_LAST)
 }
 
 // Each hop stage shows only the time that means something there: minutes in the kettle or days in the fermenter.
@@ -186,6 +186,17 @@ internal fun DIV.statsTiles(stats: RecipeStats) {
     statTile("Colour", fmt(stats.colourEbc, 0), "EBC", last = true)
 }
 
+// The editor's estimates sit at the foot of a long form, so this one line stays pinned in view while the brewer edits.
+internal fun FlowContent.estimateStrip(stats: RecipeStats, mashPh: Double?) {
+    fun item(label: String, value: String) = span("item") { span("k") { +label }; +" $value" }
+    item("OG", fmt(stats.og, 3))
+    item("FG", fmt(stats.fg, 3))
+    item("ABV", "${fmt(stats.abv, 1)}%")
+    item("IBU", fmt(stats.ibu, 0))
+    item("EBC", fmt(stats.colourEbc, 0))
+    mashPh?.let { item("pH", fmt(it, 2)) }
+}
+
 internal fun DIV.brewDayTiles(recipe: Recipe) {
     statTile("Pre-boil", fmt(recipe.preBoilVolumeL, 1), "L")
     statTile("Post-boil", fmt(recipe.postBoilVolumeL, 1), "L")
@@ -209,7 +220,7 @@ internal fun DIV.statTile(
         div("k") { +label }
         div("v") {
             if (valueId != null) span { id = valueId; +value } else +value
-            unit?.let { span("u") { +" $it" } }
+            if (value != MISSING) unit?.let { span("u") { +" $it" } }
         }
         action?.invoke(this)
     }

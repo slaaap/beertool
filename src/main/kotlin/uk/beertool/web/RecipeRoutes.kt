@@ -58,7 +58,7 @@ fun Route.recipeRoutes() {
 
     post<RecipesRes> {
         withUser(write = true) { call, user ->
-            val created = RecipeRepository.create(user.id, call.receiveForm<RecipeForm>().toNewRecipe(user.preferences))
+            val created = RecipeRepository.create(user.id, call.receiveForm<RecipeForm>().toNewRecipe(user.preferences, complete = true))
             call.respondRedirect("/recipes/${created.no}")
         }
     }
@@ -89,7 +89,7 @@ fun Route.recipeRoutes() {
 
     post<RecipeRes> { res ->
         withRecipe(res.no, write = true) { call, user, recipe ->
-            RecipeRepository.update(recipe.id, user.id, call.receiveForm<RecipeForm>().toNewRecipe(user.preferences))
+            RecipeRepository.update(recipe.id, user.id, call.receiveForm<RecipeForm>().toNewRecipe(user.preferences, complete = true))
             call.respondRedirect("/recipes/${recipe.no}")
         }
     }

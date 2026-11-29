@@ -54,6 +54,9 @@ enum class Phase {
     @SerialName("fault") FAULT,
 }
 
+// The name on the wire, as the controller and the page's script see it, rather than the Kotlin constant's name.
+val Phase.wire: String get() = Phase.serializer().descriptor.getElementName(ordinal)
+
 @Serializable
 data class Session(
     val batchId: Long? = null,
@@ -108,6 +111,8 @@ enum class CommandType {
     @SerialName("resume") RESUME,
     @SerialName("stop") STOP,
 }
+
+val CommandType.wire: String get() = CommandType.serializer().descriptor.getElementName(ordinal)
 
 @Serializable
 data class CommandRequest(

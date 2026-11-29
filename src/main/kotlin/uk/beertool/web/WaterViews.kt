@@ -205,7 +205,7 @@ internal fun FlowContent.waterSummary(water: RecipeWater?, report: WaterReport?)
     if (water == null) return
     sectionHead("Water")
     div("stats auto") {
-        statTile("Water", water.describe(), null, tone = "text")
+        statTile("Source", water.describe(), null, tone = "text")
         water.additions.forEach { a -> statTile(a.labelIn(water), fmt(a.amountIn(water), 1), a.unit) }
     }
     waterResult(report)
@@ -262,4 +262,5 @@ private fun FlowContent.treatmentPlan(water: RecipeWater, report: WaterReport) {
 fun estimatesFragmentHtml(stats: RecipeStats, water: WaterReport?): String = createHTML().div {
     div { attributes["data-slot"] = "stats"; div("stats") { statsTiles(stats) } }
     div { attributes["data-slot"] = "water"; waterResult(water, canApply = true) }
+    div { attributes["data-slot"] = "estimate-strip"; estimateStrip(stats, water?.mashPh) }
 }

@@ -1,9 +1,12 @@
 package uk.beertool.web
 
 import kotlinx.html.*
+import kotlinx.serialization.builtins.ListSerializer
 import uk.beertool.batch.Batch
 import uk.beertool.batch.BatchSummary
 import uk.beertool.batch.attenuation
+import uk.beertool.brewhouse.BrewhouseJson
+import uk.beertool.brewhouse.Reading
 import uk.beertool.brewing.MAX_GRAVITY
 import uk.beertool.common.Page
 import uk.beertool.common.asPercent
@@ -21,9 +24,9 @@ internal fun FlowContent.batchTable(brews: List<BatchSummary>, showRecipe: Boole
             tr {
                 th(classes = if (showRecipe) null else "col-grow") { +"Brewed" }
                 if (showRecipe) th(classes = "col-grow") { +"Recipe" }
-                th(classes = "hide-sm") { +"Packaged" }
+                th { +"Status" }
                 th(classes = "num") { +"OG" }
-                th(classes = "num") { +"FG" }
+                th(classes = "num hide-sm") { +"FG" }
                 th(classes = "num") { +"ABV" }
             }
         }
@@ -31,14 +34,23 @@ internal fun FlowContent.batchTable(brews: List<BatchSummary>, showRecipe: Boole
             brews.forEach { brew ->
                 val b = brew.batch
                 tr {
-                    td(if (showRecipe) "tnum" else "tnum col-grow") { a(href = "/recipes/${brew.recipeNo}/batches/${b.no}", classes = "row-name") { +fmt(b.brewDate) } }
+                    td(if (showRecipe) "tnum" else "tnum col-grow") {
+                        a(href = "/recipes/${brew.recipeNo}/batches/${b.no}", classes = "row-name") { +fmt(b.brewDate) }
+                        if (!showRecipe) span("muted") { +" #${b.no}" }
+                    }
                     if (showRecipe) td("col-grow") {
                         +brew.recipeName
                         span("muted") { +" #${b.no}" }
                     }
-                    td("tnum hide-sm") { +fmt(b.packagedDate) }
+                    td {
+                        when {
+                            b.isOnBrewDay -> a(href = "/recipes/${brew.recipeNo}/batches/${b.no}/brew") { +"Brew day" }
+                            b.isFermenting -> +"Fermenting"
+                            else -> +"Packaged ${fmt(b.packagedDate)}"
+                        }
+                    }
                     numCell(b.measuredOg, 3)
-                    numCell(b.measuredFg, 3)
+                    td("num hide-sm") { +fmt(b.measuredFg, 3) }
                     numCell(b.abv, 1)
                 }
             }
@@ -59,7 +71,7 @@ fun HTML.batchLogPage(user: User, brews: Page<BatchSummary>) {
     }
 }
 
-fun HTML.batchViewPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeStats) {
+fun HTML.batchViewPage(user: User, batch: Batch, recipe: Recipe, estimate: RecipeStats, readings: List<Reading> = emptyList()) {
     val base = "/recipes/${recipe.no}/batches/${batch.no}"
     page("Brew #${batch.no} of ${recipe.name}", user) {
         h1 {
@@ -67,9 +79,9 @@ fun HTML.batchViewPage(user: User, batch: Batch, recipe: Recipe, estimate: Recip
             span("title-num") { +" #${batch.no}" }
         }
 
-        p("lede") {
+        if (batch.brewDate != null) p("lede") {
             span("nowrap") { +"Brewed ${fmt(batch.brewDate)}" }
-            span("nowrap") { +" · packaged ${fmt(batch.packagedDate)}" }
+            if (batch.packagedDate != null) span("nowrap") { +" · packaged ${fmt(batch.packagedDate)}" }
         }
         actionBar {
             if (user.canWrite) {
@@ -89,6 +101,14 @@ fun HTML.batchViewPage(user: User, batch: Batch, recipe: Recipe, estimate: Recip
 
         sectionHead("Volumes")
         volumesTable(recipe, batch)
+
+        if (readings.size >= 2) {
+            sectionHead("Temperature")
+            val dataId = "readings-data"
+            div("bh-chart") { attributes["data-readings"] = dataId }
+            script(type = "application/json") { id = dataId; unsafe { +BrewhouseJson.encodeToString(ListSerializer(Reading.serializer()), readings) } }
+            js("temp-chart.js")
+        }
 
         sectionHead("Recipe estimate")
         div("stats") { statsTiles(estimate) }
@@ -173,7 +193,7 @@ fun HTML.batchFormPage(user: User, recipe: Recipe, batch: Batch?, estimate: Reci
     }
 }
 
-internal class ReadingInput(val name: String, val label: String, val value: Double?, val placeholder: String, val step: String, val max: String)
+internal class ReadingInput(val name: String, val label: String, val value: Double?, val plan: String?, val step: String, val max: String)
 
 // The plan shows as placeholder text marked as such, so a blank field reads as "not measured" rather than a value already saved.
 internal class ReadingInputs(recipe: Recipe, batch: Batch?, estimate: RecipeStats) {
@@ -184,7 +204,7 @@ internal class ReadingInputs(recipe: Recipe, batch: Batch?, estimate: RecipeStat
     val fermenter = ReadingInput("measuredFermenterVolumeL", "Fermenter (L)", batch?.measuredFermenterVolumeL, plan(recipe.fermenterVolumeL, 1), VOLUME_STEP, VOLUME_MAX)
 }
 
-private fun plan(value: Double?, places: Int) = value?.let { "plan ${fmt(it, places)}" }.orEmpty()
+private fun plan(value: Double?, places: Int) = value?.let { fmt(it, places) }
 
 // A small test pot or a jug's markings call for tenths of a litre.
 private const val VOLUME_STEP = "0.1"
@@ -196,7 +216,10 @@ private val VOLUME_MAX = formatAmount(VOLUME_L.endInclusive)
 internal fun FlowContent.readingField(input: ReadingInput, attrs: INPUT.() -> Unit = {}) = field(input.label) {
     numberInput(name = input.name) {
         value = input.value?.toString().orEmpty()
-        placeholder = input.placeholder
+        input.plan?.let {
+            placeholder = "plan $it"
+            attributes["data-plan"] = it
+        }
         numAttrs(input.step, input.max)
         attrs()
     }

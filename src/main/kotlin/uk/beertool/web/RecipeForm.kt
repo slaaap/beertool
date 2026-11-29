@@ -81,6 +81,7 @@ data class MashStepRow(
 
 sealed interface FormRow {
     val name: String
+    val amounts: List<Any?>
 }
 
 @Serializable
@@ -92,7 +93,9 @@ data class FermentableRow(
     @Serializable(with = BlankAsNullInt::class) val boilTimeMin: Int? = null,
     @Serializable(with = BlankAsNullDouble::class) val colourEbc: Double? = null,
     @Serializable(with = BlankAsNullDouble::class) val extractPercent: Double? = null,
-) : FormRow
+) : FormRow {
+    override val amounts get() = listOf(amountKg, boilTimeMin, colourEbc, extractPercent)
+}
 
 @Serializable
 data class HopRow(
@@ -102,14 +105,19 @@ data class HopRow(
     @Serializable(with = BlankAsNullInt::class) val boilTimeMin: Int? = null,
     @Serializable(with = BlankAsNullInt::class) val dryHopDays: Int? = null,
     @Serializable(with = BlankAsNullDouble::class) val alphaAcid: Double? = null,
-) : FormRow
+) : FormRow {
+    override val amounts get() = listOf(amountG, boilTimeMin, dryHopDays, alphaAcid)
+}
 
 @Serializable
 data class YeastRow(
     override val name: String = "",
     @Serializable(with = YeastUsageCode::class) val usage: YeastUsage = YeastUsage.default,
     @Serializable(with = BlankAsNullDouble::class) val attenuation: Double? = null,
-) : FormRow
+) : FormRow {
+    // A new yeast row arrives with the default attenuation filled in, so only its name tells it apart from an unused one.
+    override val amounts get() = emptyList<Any?>()
+}
 
 @Serializable
 data class ExtraRow(
@@ -118,9 +126,23 @@ data class ExtraRow(
     @Serializable(with = AmountUnitCode::class) val unit: AmountUnit = AmountUnit.default,
     @Serializable(with = ExtraUsageCode::class) val usage: ExtraUsage = ExtraUsage.default,
     @Serializable(with = BlankAsNullInt::class) val boilTimeMin: Int? = null,
-) : FormRow
+) : FormRow {
+    override val amounts get() = listOf(amount, boilTimeMin)
+}
 
-fun RecipeForm.toNewRecipe(prefs: BrewerPreferences = BrewerPreferences()): NewRecipe {
+// A save is complete: a half-filled row would otherwise vanish or brew with a zero. Live estimates take the form as typed so far.
+fun RecipeForm.toNewRecipe(prefs: BrewerPreferences = BrewerPreferences(), complete: Boolean = false): NewRecipe {
+    if (complete) checkComplete()
+    return newRecipe(prefs).also { if (complete) it.checkVolumesChain() }
+}
+
+// Wort only shrinks from kettle to fermenter, so a later volume above an earlier one is a typo.
+private fun NewRecipe.checkVolumesChain() {
+    preBoilVolumeL?.let { if (postBoilVolumeL > it) throw InvalidInput("The post-boil volume is more than the pre-boil volume.") }
+    if (fermenterVolumeL > postBoilVolumeL) throw InvalidInput("The fermenter volume is more than the post-boil volume.")
+}
+
+private fun RecipeForm.newRecipe(prefs: BrewerPreferences): NewRecipe {
     val boilTime = boilTimeMin.within("Boil time", MINUTES) ?: prefs.boilTimeMin
     return NewRecipe(
         name = name.trim(),
@@ -181,6 +203,14 @@ internal fun List<MashStepRow>.toMashSteps() = mapNotNull { row ->
 }
 
 private fun <T : FormRow> List<T>.filled(): List<T> = filter { it.name.isNotBlank() }
+
+private fun RecipeForm.checkComplete() {
+    fun List<FormRow>.named(kind: String) =
+        firstOrNull { it.name.isBlank() && it.amounts.any { a -> a != null } }?.let { throw InvalidInput("Every $kind needs a name.") }
+    fermentables.named("fermentable"); hops.named("hop"); yeasts.named("yeast"); extras.named("extra")
+    fermentables.filled().firstOrNull { it.colourEbc == null }?.let { throw InvalidInput("${it.name.trim()} needs a colour (EBC).") }
+    hops.filled().firstOrNull { it.alphaAcid == null }?.let { throw InvalidInput("${it.name.trim()} needs an alpha acid.") }
+}
 
 internal fun BrewStage.kettleTime(minutes: Int?, boilTimeMin: Int): Int? = when {
     !takesTime || minutes == null -> null

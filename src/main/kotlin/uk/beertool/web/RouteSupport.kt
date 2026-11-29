@@ -1,6 +1,8 @@
 package uk.beertool.web
 
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.RoutingContext
 import uk.beertool.batch.Batch
@@ -27,12 +29,11 @@ suspend fun RoutingContext.withUser(
 suspend fun RoutingContext.withRecipe(
     no: Int,
     write: Boolean = false,
-    onMissing: String = "/recipes",
     block: suspend (ApplicationCall, User, Recipe) -> Unit,
 ) {
     withUser(write) { call, user ->
         val recipe = RecipeRepository.findByNo(no, user.id)
-        if (recipe == null) call.respondRedirect(onMissing) else block(call, user, recipe)
+        if (recipe == null) call.respond(HttpStatusCode.NotFound) else block(call, user, recipe)
     }
 }
 
@@ -45,6 +46,6 @@ suspend fun RoutingContext.withBatch(
     withUser(write) { call, user ->
         val recipe = RecipeRepository.findByNo(recipeNo, user.id)
         val batch = recipe?.let { BatchRepository.findByRecipeAndNo(it.id, no, user.id) }
-        if (recipe == null || batch == null) call.respondRedirect("/batches") else block(call, user, recipe, batch)
+        if (recipe == null || batch == null) call.respond(HttpStatusCode.NotFound) else block(call, user, recipe, batch)
     }
 }

@@ -4,25 +4,30 @@ import kotlinx.html.*
 import uk.beertool.batch.Batch
 import uk.beertool.brewhouse.BREWHOUSE_WEB_PATH
 import uk.beertool.brewhouse.BrewhouseProblem
+import uk.beertool.brewhouse.COMMAND_TTL
+import uk.beertool.brewhouse.CommandType
 import uk.beertool.brewhouse.Phase
 import uk.beertool.brewhouse.Schedule
 import uk.beertool.brewhouse.brewhouseSchedule
+import uk.beertool.brewhouse.wire
 import uk.beertool.common.fmt
+import uk.beertool.push.PUSH_PATH
 import uk.beertool.push.Push
+import uk.beertool.push.SERVICE_WORKER_PATH
 import uk.beertool.recipe.Recipe
 import uk.beertool.user.User
 
-private class PhaseButton(val command: String, val label: String, val phases: Set<Phase>, val primary: Boolean = false)
+private class PhaseButton(val command: CommandType, val label: String, val phases: Set<Phase>, val primary: Boolean = false)
 
 private val RUNNING = setOf(Phase.STRIKE, Phase.DOUGH_IN, Phase.MASH, Phase.MASHED, Phase.BOIL_HEAT, Phase.BOIL)
 
 private val PHASE_BUTTONS = listOf(
-    PhaseButton("dough_in", "Grain is in", setOf(Phase.DOUGH_IN), primary = true),
-    PhaseButton("start_boil", "Start boil", setOf(Phase.MASHED), primary = true),
-    PhaseButton("boiling", "It's boiling", setOf(Phase.BOIL_HEAT), primary = true),
-    PhaseButton("pause", "Pause", RUNNING + Phase.WHIRLPOOL),
-    PhaseButton("resume", "Resume", setOf(Phase.PAUSED, Phase.MANUAL, Phase.FAULT), primary = true),
-    PhaseButton("stop", "Stop", RUNNING + Phase.COOLING + Phase.WHIRLPOOL + Phase.PAUSED + Phase.MANUAL + Phase.FAULT),
+    PhaseButton(CommandType.DOUGH_IN, "Grain is in", setOf(Phase.DOUGH_IN), primary = true),
+    PhaseButton(CommandType.START_BOIL, "Start boil", setOf(Phase.MASHED), primary = true),
+    PhaseButton(CommandType.BOILING, "It's boiling", setOf(Phase.BOIL_HEAT), primary = true),
+    PhaseButton(CommandType.PAUSE, "Pause", RUNNING + Phase.WHIRLPOOL),
+    PhaseButton(CommandType.RESUME, "Resume", setOf(Phase.PAUSED, Phase.MANUAL, Phase.FAULT), primary = true),
+    PhaseButton(CommandType.STOP, "Stop", RUNNING + Phase.COOLING + Phase.WHIRLPOOL + Phase.PAUSED + Phase.MANUAL + Phase.FAULT),
 )
 
 // The page script fills this from the live status; the server only lays it out and renders the schedule a start sends.
@@ -36,6 +41,7 @@ internal fun FlowContent.brewhousePanel(recipe: Recipe, batch: Batch, user: User
         id = "bh"
         attributes["data-batch"] = batch.id.toString()
         attributes["data-base"] = BREWHOUSE_WEB_PATH
+        attributes["data-command-ttl-ms"] = COMMAND_TTL.toMillis().toString()
         div("bh-conn") {
             span("bh-state") { id = "bh-state"; +"Brewhouse: checking…" }
             span("bh-why") { id = "bh-why"; hidden = true }
@@ -51,6 +57,8 @@ internal fun FlowContent.brewhousePanel(recipe: Recipe, batch: Batch, user: User
             button(type = ButtonType.button, classes = "notice bh-sound") {
                 id = "push-enable"; hidden = true
                 attributes["data-key"] = key
+                attributes["data-path"] = PUSH_PATH
+                attributes["data-worker"] = SERVICE_WORKER_PATH
                 +"Tap here to get alerts on your phone when the screen is locked"
             }
         }
@@ -93,8 +101,8 @@ internal fun FlowContent.brewhousePanel(recipe: Recipe, batch: Batch, user: User
             div("timer-controls bh-actions") {
                 PHASE_BUTTONS.forEach { b ->
                     button(type = ButtonType.button, classes = if (b.primary) "btn primary" else "btn") {
-                        attributes["data-command"] = b.command
-                        attributes["data-phases"] = b.phases.joinToString(" ") { it.name.lowercase() }
+                        attributes["data-command"] = b.command.wire
+                        attributes["data-phases"] = b.phases.joinToString(" ") { it.wire }
                         hidden = true
                         +b.label
                     }
@@ -124,5 +132,4 @@ private fun FlowContent.schedulePreview(schedule: Schedule) {
             }
         }
     }
-    schedule.boil?.let { p("muted") { +"Then boil ${fmt(it.volumeL, 1)} L for ${it.minutes} min." } }
 }

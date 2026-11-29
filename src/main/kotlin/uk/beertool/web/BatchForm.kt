@@ -16,12 +16,22 @@ data class BatchForm(
     val notes: String = "",
 )
 
-fun BatchForm.toNewBatch(recipeId: Long): NewBatch = NewBatch(
+fun BatchForm.toNewBatch(recipeId: Long, today: LocalDate = LocalDate.now()): NewBatch {
+    val og = measuredOg.gravity("OG")
+    val fg = measuredFg.gravity("FG")
+    if (og != null && fg != null && fg >= og) throw InvalidInput("The FG must be lower than the OG.")
+    if (packagedDate != null && brewDate != null && packagedDate < brewDate) throw InvalidInput("The packaged date is before the brew date.")
+    // A day's grace, as the brewer's clock may already be on tomorrow while the server's is not.
+    if (packagedDate != null && packagedDate > today.plusDays(1)) throw InvalidInput("The packaged date is in the future.")
+    return newBatch(recipeId, og, fg)
+}
+
+private fun BatchForm.newBatch(recipeId: Long, og: Double?, fg: Double?) = NewBatch(
     recipeId = recipeId,
     brewDate = brewDate,
     packagedDate = packagedDate,
-    measuredOg = measuredOg.gravity("OG"),
-    measuredFg = measuredFg.gravity("FG"),
+    measuredOg = og,
+    measuredFg = fg,
     measuredPreBoilVolumeL = measuredPreBoilVolumeL.within("Pre-boil volume", VOLUME_L),
     measuredPostBoilVolumeL = measuredPostBoilVolumeL.within("Post-boil volume", VOLUME_L),
     measuredFermenterVolumeL = measuredFermenterVolumeL.within("Fermenter volume", VOLUME_L),
